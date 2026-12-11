@@ -523,7 +523,7 @@ const dbInit = {
 				`)
 			]);
 		} catch (e) {
-			console.warn(`sql skip:${e.message}`);
+			throw new Error('Database initialization failed', { cause: e });
 		}
 	},
 };

@@ -70,7 +70,7 @@ export async function ensureCurrentSchema(c) {
 	]);
 	const legacyRecipient = await c.env.db.prepare(`SELECT name FROM pragma_table_info('email') WHERE name = 'receive_email'`).first();
 	if (legacyRecipient) {
-		await c.env.db.prepare(`UPDATE email SET recipient = json_array(json_object('address', receive_email, 'name', '')), to_email = receive_email WHERE receive_email IS NOT NULL AND receive_email <> '' AND (recipient IS NULL OR recipient = '[]')`).run();
+		await c.env.db.prepare(`UPDATE email SET recipient = json_array(json_object('address', COALESCE(NULLIF(to_email, ''), receive_email), 'name', '')), to_email = COALESCE(NULLIF(to_email, ''), receive_email) WHERE receive_email IS NOT NULL AND receive_email <> '' AND (recipient IS NULL OR recipient = '[]')`).run();
 	}
 
 	await addMissingColumns(c, 'setting', [
@@ -159,14 +159,16 @@ async function addMissingColumns(c, tableName, columns) {
 		}
 
 		try {
-			await c.env.db.prepare(column.sql).run();
+			const statements = [c.env.db.prepare(column.sql)];
+			if (column.afterAddSql) statements.push(c.env.db.prepare(column.afterAddSql));
+			await c.env.db.batch(statements);
 			columnNames.add(column.name);
-
-			if (column.afterAddSql) {
-				await c.env.db.prepare(column.afterAddSql).run();
-			}
 		} catch (e) {
-			console.warn(`跳过 ${tableName}.${column.name} 字段添加，原因：${e.message}`);
+			if (/duplicate column name/i.test(e.message)) {
+				const existing = await c.env.db.prepare(`SELECT name FROM pragma_table_info('${tableName}') WHERE name = ?`).bind(column.name).first();
+				if (existing) continue;
+			}
+			throw new Error(`Schema migration failed for ${tableName}.${column.name}`, { cause: e });
 		}
 	}
 }

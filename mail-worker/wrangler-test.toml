@@ -55,4 +55,4 @@ password = ""					# Admin password; used on init if the admin user does not exis
 jwt_secret = "b7f29a1d-18e2-4d3b-941f-f6b2c97c02fd"			# JWT secret; any random string
 
 [build]
-command = "pnpm --prefix ../mail-vue install --frozen-lockfile && pnpm --prefix ../mail-vue run build"
+command = "node scripts/build.cjs"

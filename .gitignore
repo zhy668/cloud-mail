@@ -32,3 +32,4 @@ cloud-mail/
 .bce-tool/
 .dev.vars*
 .env.local
+.local-backups/

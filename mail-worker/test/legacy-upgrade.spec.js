@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { expect, it } from 'vitest';
 import { dbInit } from '../src/init/init';
+import { ensureCurrentSchema } from '../src/init/schema';
 
 it('upgrades the old custom settings layout without losing tokens, counters or provider configuration', async () => {
 	const context = { env };
@@ -29,4 +30,40 @@ it('upgrades the old custom settings layout without losing tokens, counters or p
 	expect(JSON.parse(setting.smtp2go_tokens)['example.com']).toBe('synthetic-preserved-key');
 	expect(setting.login_verify_count).toBe(1);
 	expect(setting.webhook_retry).toBe(0);
+});
+
+it('rolls back a column addition when its data backfill fails', async () => {
+	let atomicBatchUsed = false;
+	const existingColumns = {
+		email: ['type', 'status', 'resend_email_id', 'message', 'recipient', 'cc', 'bcc', 'message_id', 'in_reply_to', 'relation'],
+		role: ['avail_domain', 'ban_email', 'ban_email_type', 'enable_api', 'api_add_account_type', 'api_add_account_count'],
+		user: ['create_ip', 'active_ip', 'os', 'browser', 'device', 'sort', 'send_count', 'reg_key_id', 'api_token', 'api_add_count', 'api_add_reset_time'],
+		attachments: ['status', 'type'],
+		account: ['name', 'all_receive', 'sort'],
+		oauth: ['platform'],
+	};
+	const context = {
+		env: { db: {
+			prepare(sql) {
+				return {
+					sql,
+					bind() { return this; },
+					async first() { return sql.includes("type = 'table'") ? { name: 'test' } : null; },
+					async all() {
+						const tableName = sql.match(/pragma_table_info\('([a-z_]+)'\)/)?.[1];
+						const names = existingColumns[tableName] || [];
+						return { results: names.map(name => ({ name })) };
+					},
+				};
+			},
+			async batch(statements) {
+				expect(statements.length).toBe(2);
+				expect(statements[0].sql).toContain('ADD COLUMN to_email');
+				atomicBatchUsed = true;
+				throw new Error('Synthetic backfill failure');
+			},
+		} },
+	};
+	await expect(ensureCurrentSchema(context)).rejects.toThrow('Schema migration failed for email.to_email');
+	expect(atomicBatchUsed).toBe(true);
 });

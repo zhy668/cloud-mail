@@ -26,7 +26,7 @@ Compatibility fixes also invalidate rotated/revoked cached tokens, reject disabl
 3. Deploy the `MailHub` Durable Object binding named `ws` and its SQLite migration together with the Worker. All Wrangler configurations include them and the new forwarding binding.
 4. Keep `INBOUND_API_KEYS` or KV key `inbound_api_keys` configured. Ingestion intentionally refuses requests when no key is configured; the former hardcoded default key is not accepted. Never commit real keys.
 5. Existing API tokens and quota fields are preserved by additive migrations. The legacy `auto_refresh_time` column is migrated to `auto_refresh`; missing columns are added individually to tolerate partially upgraded databases. Ordinary JWT browser sessions may require a new login because upstream introduces an authentication generation check.
-6. The `sync/**` branch runs checks only. Pushing to `SMTP2GO-enhanced` or `main` still triggers the existing production deployment workflow. Review and back up before merging into either branch.
+6. GitHub production deployment is now manual (`workflow_dispatch`) so synchronizing `SMTP2GO-enhanced` does not implicitly deploy to one of the two accounts. The default Wrangler build also refuses Cloudflare Workers Builds (`WORKERS_CI`) unless `ALLOW_CLOUDFLARE_AUTO_DEPLOY=true` is explicitly configured. Do not opt in without account-specific resource bindings and a backup procedure.
 7. Use Node.js 24 and pnpm 11.5.2 for reproducible installs with the imported lockfiles. `pnpm --prefix mail-worker test` now runs tests; the old test-deployment command is explicitly named `deploy:test`.
 
 ## Verification
