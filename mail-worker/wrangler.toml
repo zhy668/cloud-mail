@@ -18,31 +18,40 @@ binding = "r2"
 bucket_name = "email"
 
 #[[send_email]]
-#name = "email"
+#name = "email"			# Cloudflare Email Sending; used first if configured
+
+[[send_email]]
+name = "forward"		# Forward in-app mail to other verified addresses; not limited to one address
 
 [ai]
 binding = "ai"
 
 [assets]
-binding = "assets"
-directory = "./dist"
+binding = "assets"		# Assets binding name; do not change
+directory = "./dist"	# Built Vue assets directory, default dist
 not_found_handling = "single-page-application"
-run_worker_first = true
+run_worker_first = [ "/api/*", "/inbound", "/inbound/*", "/oss/*", "/static/*", "/attachments/*", "/proxy", "/realtime" ]
 
 [triggers]
-crons = ["0 16 * * *"]
+crons = ["0 * * * *"]	# Hourly cron; resetDaySendCount only runs at UTC 0
+
+[[durable_objects.bindings]]
+name = "ws"
+class_name = "MailHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MailHub"]
 
 
-#[vars]
-#ai_model = ""
-#analysis_cache = false
-#orm_log = false
-#domain = []
-#admin = admin@example.com
-#jwt_secret = ""
-#linuxdo_client_id = ""
-#linuxdo_client_secret = ""
-#linuxdo_callback_url = ""
+[vars]
+#ai_model = ""			# AI model; defaults to @cf/meta/llama-3.1-8b-instruct-fast
+#analysis_cache = false			# Enable analytics cache
+#orm_log = false			# SQL logging
+#domain = []				# Mail domains; multiple allowed, e.g. ["example1.com","example2.com"]
+#admin = ""					# Admin email, e.g. admin@example.com
+#password = ""				# Admin password; used on init if the admin user does not exist
+#jwt_secret = ""			# JWT secret; any random string
 
 [build]
 command = "pnpm --prefix ../mail-vue install --frozen-lockfile && pnpm --prefix ../mail-vue run build"

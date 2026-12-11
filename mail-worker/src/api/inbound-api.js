@@ -69,14 +69,14 @@ async function getInboundIPWhitelist(c) {
 async function validateInboundApiKey(c, next) {
     try {
         const apiKey = c.req.header('X-Inbound-Key');
-        
+
         if (!apiKey) {
             throw new BizError('Missing X-Inbound-Key header', 401);
         }
 
         // Get configured API keys from environment or KV storage
         const validApiKeys = await getValidApiKeys(c);
-        
+
         if (!validApiKeys.includes(apiKey)) {
             console.error(`Invalid inbound API key attempted: ${apiKey.substring(0, 8)}...`);
             throw new BizError('Invalid API key', 401);
@@ -84,7 +84,7 @@ async function validateInboundApiKey(c, next) {
 
         // Log successful authentication
         console.log(`Inbound email API authenticated with key: ${apiKey.substring(0, 8)}...`);
-        
+
         await next();
     } catch (error) {
         console.error('Inbound API authentication failed:', error);
@@ -107,22 +107,21 @@ async function getValidApiKeys(c) {
             return envKeys.split(',').map(key => key.trim());
         }
 
-        // Default fallback - should be configured in production
-        console.warn('No inbound API keys configured, using default key');
-        return ['default-inbound-key-change-me'];
+        console.warn('No inbound API keys configured');
+        return [];
     } catch (error) {
         console.error('Error getting valid API keys:', error);
-        return ['default-inbound-key-change-me'];
+        return [];
     }
 }
 
 /**
  * POST /inbound - Receive email from smtp2http
- * 
+ *
  * Expected request body format (EmailMessage from smtp2http):
  * {
  *   "id": "message-id",
- *   "date": "date-string", 
+ *   "date": "date-string",
  *   "subject": "email subject",
  *   "body": {
  *     "text": "plain text content",
@@ -145,7 +144,7 @@ app.post('/inbound', validateInboundIP, validateInboundApiKey, async (c) => {
 
         // Get request body
         const emailMessage = await c.req.json();
-        
+
         // Validate basic structure
         if (!emailMessage || !emailMessage.addresses || !emailMessage.addresses.to) {
             throw new BizError('Invalid email message format', 400);
@@ -166,7 +165,7 @@ app.post('/inbound', validateInboundIP, validateInboundApiKey, async (c) => {
 
     } catch (error) {
         console.error('Error processing inbound email:', error);
-        
+
         // Return appropriate error response
         if (error instanceof BizError) {
             return c.json(result.fail(error.message, error.code || 500));

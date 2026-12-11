@@ -2,16 +2,21 @@ import {useSettingStore} from "@/store/setting.js";
 export function cvtR2Url(key) {
 
     if (!key) {
-        return + 'https://' + ''
+        return ''
     }
 
-    if (key.startsWith('https://')) {
+    if (key.startsWith('https://') || key.startsWith('http://')) {
         return key
     }
 
     const { settings } = useSettingStore();
 
     let domain = settings.r2Domain
+
+    // No public CDN domain: serve via this site's /attachments|/static|/oss proxy
+    if (!domain) {
+        return '/' + String(key).replace(/^\//, '')
+    }
 
     if (!domain.startsWith('http')) {
         return 'https://' + domain + '/' + key
@@ -26,7 +31,7 @@ export function cvtR2Url(key) {
 export function toOssDomain(domain) {
 
     if (!domain) {
-        return null
+        return ''
     }
 
     if (!domain.startsWith('http')) {

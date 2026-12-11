@@ -1,4 +1,6 @@
 const zhTW = {
+    viewUserMail: '查看使用者郵件',
+    apiAccess: '允許使用 API', apiAccountLimit: 'API 建立信箱額度', apiUnlimited: '不限制', apiDisabled: '未啟用', apiTokenPresent: '已產生權杖', apiTokenAbsent: '未產生權杖', apiRemaining: '剩餘', apiGenerate: '產生', apiRevoke: '撤銷',
     inbox: '收件匣',
     drafts: '草稿',
     sent: '已寄件',

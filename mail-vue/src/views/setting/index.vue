@@ -1,8 +1,10 @@
 <template>
+  <div class="settings-page">
+    <el-scrollbar height="100%">
   <div class="box">
     <div class="container">
       <div class="title">{{$t('profile')}}</div>
-      <div class="item">
+      <div class="item setting-row">
         <div>{{$t('username')}}</div>
         <div>
           <span v-if="setNameShow" class="edit-name-input">
@@ -19,64 +21,55 @@
           </span>
         </div>
       </div>
-      <div class="item">
+      <div class="item setting-row">
         <div>{{$t('emailAccount')}}</div>
         <div>{{ userStore.user.email }}</div>
       </div>
-      <div class="item">
+      <div class="item setting-row">
         <div>{{$t('password')}}</div>
         <div>
           <el-button type="primary" @click="pwdShow = true">{{$t('changePwdBtn')}}</el-button>
         </div>
       </div>
     </div>
-    <div class="container" style="margin-top: 20px;">
-      <div class="title">API使用情况</div>
-      <div v-if="apiStatusLoading" style="padding: 20px; text-align: center;">
-        <span>加载中...</span>
+    <div class="container">
+      <div class="title">API Token</div>
+      <div v-if="apiStatus">{{ apiStatus.apiEnabled ? $t('enabled') : $t('apiDisabled') }} · {{ apiStatus.hasToken ? $t('apiTokenPresent') : $t('apiTokenAbsent') }}</div>
+      <div v-if="apiStatus && apiStatus.addAccountType !== 'ban'">{{ $t('apiAccountLimit') }}: {{ apiStatus.addAccountUsed }} / {{ apiStatus.addAccountLimit }} · {{ $t('apiRemaining') }}: {{ apiStatus.addAccountRemaining }} <span v-if="apiStatus.addAccountResetTime">({{ apiStatus.addAccountResetTime }})</span></div>
+      <div v-if="apiStatus && apiStatus.apiEnabled">
+        <el-input v-model="apiPassword" type="password" show-password :placeholder="$t('password')" style="max-width: 250px"/>
+        <el-button type="primary" :loading="apiLoading" @click="changeApiToken('generate')">{{ $t('apiGenerate') }}</el-button>
+        <el-button :loading="apiLoading" @click="changeApiToken('revoke')">{{ $t('apiRevoke') }}</el-button>
       </div>
-      <div v-else-if="apiStatus">
-        <div class="item">
-          <div>API权限状态</div>
-          <div>
-            <el-tag :type="apiStatus.apiEnabled ? 'success' : 'danger'">
-              {{ apiStatus.apiEnabled ? '已开启' : '未开启' }}
-            </el-tag>
-          </div>
-        </div>
-        <div class="item" v-if="apiStatus.apiEnabled">
-          <div>API Token</div>
-          <div>
-            <el-tag :type="apiStatus.hasToken ? 'success' : 'info'">
-              {{ apiStatus.hasToken ? '已生成' : '未生成' }}
-            </el-tag>
-          </div>
-        </div>
-        <div class="item" v-if="apiStatus.apiEnabled && apiStatus.hasToken">
-          <div>创建邮箱限制</div>
-          <div>
-            <span v-if="apiStatus.addAccountType === 'ban'">无限制</span>
-            <span v-else-if="apiStatus.addAccountType === 'day'">
-              每日限制: {{ apiStatus.addAccountUsed }} / {{ apiStatus.addAccountLimit }}
-              <el-tag type="info" size="small" style="margin-left: 10px;">
-                剩余: {{ apiStatus.addAccountRemaining }}
-              </el-tag>
-            </span>
-            <span v-else-if="apiStatus.addAccountType === 'count'">
-              总计限制: {{ apiStatus.addAccountUsed }} / {{ apiStatus.addAccountLimit }}
-              <el-tag type="info" size="small" style="margin-left: 10px;">
-                剩余: {{ apiStatus.addAccountRemaining }}
-              </el-tag>
-            </span>
-          </div>
-        </div>
-        <div class="item" v-if="apiStatus.apiEnabled && apiStatus.hasToken && apiStatus.addAccountType === 'day' && apiStatus.addAccountResetTime">
-          <div>重置时间</div>
-          <div>{{ apiStatus.addAccountResetTime }}</div>
-        </div>
+      <el-input v-if="generatedToken" v-model="generatedToken" readonly />
+    </div>
+    <div class="language">
+      <div class="title">{{$t('language')}}</div>
+      <div class="language-row setting-row">
+        <div>{{$t('preferredLanguage')}}</div>
+        <el-select
+            :model-value="langSelect"
+            class="language-select"
+            placeholder="Select"
+            @change="changeLang"
+        >
+          <el-option label="中文" value="zh" @pointerdown.prevent.stop="changeLang('zh')"/>
+          <el-option label="繁體中文" value="zhTW" @pointerdown.prevent.stop="changeLang('zhTW')"/>
+          <el-option label="English" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
+        </el-select>
       </div>
-      <div v-else style="padding: 20px; color: var(--regular-text-color);">
-        无法获取API使用情况
+    </div>
+    <div class="preference-item">
+      <div class="title" id="theme-label">{{$t('themeStyle')}}</div>
+      <ThemeSelector/>
+    </div>
+    <div class="preference-item">
+      <div class="title">{{$t('noticeTitle')}}</div>
+      <div class="language-row setting-row">
+        <div>{{$t('noticeInfo')}}</div>
+        <div>
+          <el-button @click="uiStore.showNotice()">{{$t('viewNotice')}}</el-button>
+        </div>
       </div>
     </div>
     <div class="del-email" v-perm="'my:delete'">
@@ -90,54 +83,61 @@
     </div>
     <el-dialog v-model="pwdShow" :title="$t('changePassword')" width="340">
       <div class="update-pwd">
-        <el-input type="password" :placeholder="$t('newPassword')" v-model="form.password" autocomplete="off"/>
-        <el-input type="password" :placeholder="$t('confirmPassword')" v-model="form.newPwd" autocomplete="off"/>
+        <el-input type="password" :placeholder="$t('newPassword')" v-model="form.password" autocomplete="off" @keyup.enter="submitPwd"/>
+        <el-input type="password" :placeholder="$t('confirmPassword')" v-model="form.newPwd" autocomplete="off" @keyup.enter="submitPwd"/>
         <el-button type="primary" :loading="setPwdLoading" @click="submitPwd">{{$t('save')}}</el-button>
       </div>
     </el-dialog>
   </div>
+    </el-scrollbar>
+  </div>
 </template>
 <script setup>
 import {reactive, ref, defineOptions, onMounted} from 'vue'
+import http from '@/axios/index.js'
 import {resetPassword, userDelete} from "@/request/my.js";
 import {useUserStore} from "@/store/user.js";
 import router from "@/router/index.js";
 import {accountSetName} from "@/request/account.js";
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
-import http from '@/axios/index.js';
+import {useSettingStore} from "@/store/setting.js";
+import {useUiStore} from "@/store/ui.js";
+import ThemeSelector from "@/components/theme-selector/index.vue";
 
-const {t, locale} = useI18n()
+const { t } = useI18n()
 const accountStore = useAccountStore()
+const settingStore = useSettingStore()
+const uiStore = useUiStore()
 const userStore = useUserStore();
 const setPwdLoading = ref(false)
 const setNameShow = ref(false)
 const accountName = ref(null)
+const langSelect = ref(settingStore.lang)
 const apiStatus = ref(null)
-const apiStatusLoading = ref(false)
+const apiPassword = ref('')
+const generatedToken = ref('')
+const apiLoading = ref(false)
+
+async function fetchApiStatus() {
+  try { apiStatus.value = await http.get('/my/apiStatus') } catch (error) { console.error(error) }
+}
+
+async function changeApiToken(action) {
+  if (!apiPassword.value || apiLoading.value) return
+  apiLoading.value = true
+  try {
+    const result = await http.post(`/user/token/${action}`, {email: userStore.user.email, password: apiPassword.value})
+    generatedToken.value = action === 'generate' ? result.token : ''
+    apiPassword.value = ''
+    await fetchApiStatus()
+  } finally { apiLoading.value = false }
+}
+
+onMounted(fetchApiStatus)
 
 defineOptions({
   name: 'setting'
-})
-
-// 获取API使用情况
-async function fetchApiStatus() {
-  apiStatusLoading.value = true
-  try {
-    // 使用JWT Token调用API(通过axios interceptor自动添加)
-    // axios拦截器已经返回data.data,所以response就是我们需要的数据
-    const response = await http.get('/my/apiStatus')
-    apiStatus.value = response
-  } catch (error) {
-    console.error('Failed to fetch API status:', error)
-  } finally {
-    apiStatusLoading.value = false
-  }
-}
-
-onMounted(() => {
-  // 页面加载时获取API状态
-  fetchApiStatus()
 })
 
 function showSetName() {
@@ -165,7 +165,7 @@ function setName() {
 
   userStore.user.name = accountName.value
 
-  accountSetName(userStore.user.accountId,name).then(() => {
+  accountSetName(userStore.user.account.accountId,name).then(() => {
     ElMessage({
       message: t('saveSuccessMsg'),
       type: 'success',
@@ -177,6 +177,17 @@ function setName() {
   }).catch(() => {
     userStore.user.name = name
   })
+}
+
+function changeLang(lang) {
+  let setting = {}
+  try {
+    setting = JSON.parse(localStorage.getItem('setting') || '{}')
+  } catch (e) {
+    setting = {}
+  }
+  localStorage.setItem('setting', JSON.stringify({...setting, lang}))
+  window.location.reload()
 }
 
 const pwdShow = ref(false)
@@ -205,6 +216,8 @@ const deleteConfirm = () => {
 
 
 function submitPwd() {
+
+  if (setPwdLoading.value) return
 
   if (!form.password) {
     ElMessage({
@@ -250,14 +263,15 @@ function submitPwd() {
 
 }
 
-const langSelect = ref(localStorage.getItem('lang') || 'zh')
-function changeLang(lang) {
-  langSelect.value = lang
-  try { locale.value = lang } catch(e) {}
-  localStorage.setItem('lang', lang)
-}
 </script>
 <style scoped lang="scss">
+.settings-page {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .box {
   padding: 40px 40px;
 
@@ -273,7 +287,7 @@ function changeLang(lang) {
 
   .title {
     font-size: 18px;
-    font-weight: bold;;
+    font-weight: bold;
   }
 
   .container {
@@ -283,14 +297,14 @@ function changeLang(lang) {
     margin-bottom: 40px;
 
     .item {
-      display: grid;
-      grid-template-columns: 70px 1fr;
-      gap: 120px;
       position: relative;
       .user-name {
         display: grid;
-        grid-template-columns: auto 1fr;
+        grid-template-columns: minmax(0, auto) max-content;
+        justify-content: start;
+        align-items: center;
         span:first-child {
+          min-width: 0;
           overflow: hidden;
           white-space: nowrap;
           text-overflow: ellipsis;
@@ -308,23 +322,52 @@ function changeLang(lang) {
       .edit-name {
         color: #4dabff;
         padding-left: 10px;
+        white-space: nowrap;
         cursor: pointer;
       }
 
-      @media (max-width: 767px) {
-        gap: 70px;
-      }
-
-      div:first-child {
-        font-weight: bold;
-      }
-
-      div:last-child {
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-      }
     }
+  }
+
+  .preference-item,
+  .language {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    margin-bottom: 40px;
+    align-items: flex-start;
+
+  }
+
+  .setting-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 120px 220px;
+    align-items: center;
+    column-gap: 110px;
+    font-size: 14px;
+
+    > div:first-child {
+      font-weight: bold;
+      min-width: 0;
+      text-align: left;
+    }
+
+    > div:last-child {
+      min-width: 0;
+      overflow: hidden;
+      text-align: left;
+    }
+
+    @media (max-width: 767px) {
+      grid-template-columns: 120px minmax(0, 1fr);
+      column-gap: 24px;
+    }
+  }
+
+  .language-select {
+    width: 110px;
+    max-width: 100%;
   }
 
   .del-email {

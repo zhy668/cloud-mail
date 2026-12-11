@@ -68,16 +68,11 @@
       </template>
       <div class="dialog-box">
         <el-input class="dialog-input" v-model="form.name" type="text" :maxlength="12" :placeholder="$t('roleName')"
-                  autocomplete="off"/>
+                  autocomplete="off" @keyup.enter="roleFormClick"/>
         <el-input class="dialog-input" v-model="form.description" :maxlength="30" type="text"
-                  :placeholder="$t('description')" autocomplete="off"/>
-        <el-input-tag class="dialog-input-tag" tag-type="warning"
-                      :class="form.banEmail.length === 0 ? 'dialog-input' : '' " v-model="form.banEmail"
+                  :placeholder="$t('description')" autocomplete="off" @keyup.enter="roleFormClick"/>
+        <el-input-tag class="dialog-input" tag-type="warning" v-model="form.banEmail"
                       @add-tag="banEmailAddTag" type="text" :placeholder="$t('emailInterception')" autocomplete="off"/>
-        <el-radio-group class="dialog-radio" v-model="form.banEmailType" v-if="form.banEmail.length > 0">
-          <el-radio :label="$t('removeAll')" :value="0"/>
-          <el-radio :label="$t('removeContent')" :value="1"/>
-        </el-radio-group>
         <el-select
             class="dialog-input"
             v-model="form.availDomain"
@@ -121,13 +116,14 @@
             <div>
               <span>{{ node.label }}</span>
               <span class="send-num" v-if="data.permKey === 'email:send'" @click.stop>
-                <el-input-number v-model="form.sendCount" controls-position="right" :min="0" :max="99999" size="small"
+                <el-input-number v-if="form.sendType === 'day' || form.sendType === 'count'" v-model="form.sendCount" controls-position="right" :min="0" :max="99999" size="small"
                                  :placeholder="$t('total')">
                 </el-input-number>
                   <el-select v-model="form.sendType" placeholder="Select" size="small"
-                             style="width: 65px;margin-left: 5px;">
+                             :style="`width: ${ locale === 'zh' ? 65 : 85 }px;margin-left: 5px;`">
                     <el-option :label="$t('total')" value="count"/>
                     <el-option :label="$t('daily')" value="day"/>
+                    <el-option :label="$t('internal')" value="internal"/>
                     <el-option :label="$t('btnBan')" value="ban"/>
                   </el-select>
               </span>
@@ -139,40 +135,17 @@
             </div>
           </template>
         </el-tree>
-
-        <!-- API权限配置 -->
-        <div class="api-permission-config" style="margin-top: 20px; padding: 15px; border: 1px solid #dcdfe6; border-radius: 4px;">
-          <h4 style="margin: 0 0 15px 0;">API权限配置</h4>
-
-          <el-form-item label="允许使用API" style="margin-bottom: 15px;">
-            <el-switch v-model="form.enableApi" :active-value="1" :inactive-value="0" />
-          </el-form-item>
-
-          <el-form-item label="API创建邮箱限制" style="margin-bottom: 15px;">
-            <div style="display: flex; gap: 10px; align-items: center;">
-              <el-input-number
-                v-model="form.apiAddAccountCount"
-                controls-position="right"
-                :min="0"
-                :max="99999"
-                size="small"
-                :placeholder="$t('total')"
-                :disabled="form.apiAddAccountType === 'ban'"
-                style="width: 150px;">
-              </el-input-number>
-              <el-select
-                v-model="form.apiAddAccountType"
-                placeholder="Select"
-                size="small"
-                style="width: 100px;">
-                <el-option label="不限制" value="ban"/>
-                <el-option :label="$t('total')" value="count"/>
-                <el-option :label="$t('daily')" value="day"/>
-              </el-select>
-            </div>
+        <div style="margin-top: 20px">
+          <el-form-item :label="$t('apiAccess')"><el-switch v-model="form.enableApi" :active-value="1" :inactive-value="0"/></el-form-item>
+          <el-form-item :label="$t('apiAccountLimit')">
+            <el-input-number v-model="form.apiAddAccountCount" :min="0" :max="99999" :disabled="form.apiAddAccountType === 'ban'"/>
+            <el-select v-model="form.apiAddAccountType" style="width: 120px; margin-left: 8px">
+              <el-option :label="$t('apiUnlimited')" value="ban"/>
+              <el-option :label="$t('total')" value="count"/>
+              <el-option :label="$t('daily')" value="day"/>
+            </el-select>
           </el-form-item>
         </div>
-
         <el-button class="btn" type="primary" :loading="permLoading" @click="roleFormClick"
         >{{ $t('save') }}
         </el-button>
@@ -220,16 +193,15 @@ const form = reactive({
   name: null,
   description: null,
   banEmail: [],
-  banEmailType: 0,
   sendType: 'count',
   sendCount: 0,
   accountCount: 0,
+  enableApi: 0,
+  apiAddAccountType: 'ban',
+  apiAddAccountCount: 0,
   sort: 0,
   isDefault: 0,
-  availDomain: [],
-  enableApi: 1,
-  apiAddAccountType: 'ban',
-  apiAddAccountCount: 0
+  availDomain: []
 })
 
 let domainOptions = []
@@ -275,6 +247,7 @@ function banEmailAddTag(val) {
 
 
 function roleFormClick() {
+  if (permLoading.value) return
   if (dialogType.type === 'add') {
     addRole()
   } else {
@@ -371,12 +344,11 @@ function resetForm() {
   form.sendType = 'count'
   form.sendCount = 0
   form.accountCount = 0
-  form.banEmail = []
-  form.banEmailType = 0
-  form.availDomain = []
-  form.enableApi = 1
+  form.enableApi = 0
   form.apiAddAccountType = 'ban'
   form.apiAddAccountCount = 0
+  form.banEmail = []
+  form.availDomain = []
   tree.value.setCheckedKeys([])
 }
 
@@ -391,12 +363,11 @@ function openRoleSet(role) {
   form.sendType = role.sendType
   form.sendCount = role.sendCount
   form.accountCount = role.accountCount
-  form.banEmail = role.banEmail
-  form.banEmailType = role.banEmailType
-  form.availDomain = role.availDomain
-  form.enableApi = role.enableApi !== undefined ? role.enableApi : 1
+  form.enableApi = role.enableApi ?? 0
   form.apiAddAccountType = role.apiAddAccountType || 'ban'
-  form.apiAddAccountCount = role.apiAddAccountCount || 0
+  form.apiAddAccountCount = role.apiAddAccountCount ?? 0
+  form.banEmail = role.banEmail
+  form.availDomain = role.availDomain
   nextTick(() => {
     tree.value.setCheckedKeys(role.permIds)
   })
@@ -568,14 +539,6 @@ window.onresize = () => {
 .dialog-box {
   .dialog-input {
     margin-bottom: 15px !important;
-  }
-
-  .dialog-radio {
-    margin-top: 5px;
-    margin-bottom: 5px;
-  }
-
-  .dialog-input-tag {
   }
 }
 

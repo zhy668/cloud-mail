@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer} from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 const user = sqliteTable('user', {
 	userId: integer('user_id').primaryKey({ autoIncrement: true }),
@@ -21,5 +21,7 @@ const user = sqliteTable('user', {
 	apiToken: text('api_token'),
 	apiAddCount: integer('api_add_count').default(0),
 	apiAddResetTime: text('api_add_reset_time')
-});
+}, (table) => [
+	uniqueIndex('idx_user_email_unique_nocase').on(sql`${table.email} COLLATE NOCASE`)
+]);
 export default user

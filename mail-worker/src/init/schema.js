@@ -3,6 +3,41 @@ export async function ensureCurrentSchema(c) {
 		return;
 	}
 
+	await addMissingColumns(c, 'role', [
+		{ name: 'avail_domain', sql: `ALTER TABLE role ADD COLUMN avail_domain TEXT NOT NULL DEFAULT '';` },
+		{ name: 'ban_email', sql: `ALTER TABLE role ADD COLUMN ban_email TEXT NOT NULL DEFAULT '';` },
+		{ name: 'ban_email_type', sql: `ALTER TABLE role ADD COLUMN ban_email_type INTEGER NOT NULL DEFAULT 0;` },
+		{ name: 'enable_api', sql: `ALTER TABLE role ADD COLUMN enable_api INTEGER NOT NULL DEFAULT 1;` },
+		{ name: 'api_add_account_type', sql: `ALTER TABLE role ADD COLUMN api_add_account_type TEXT NOT NULL DEFAULT 'ban';` },
+		{ name: 'api_add_account_count', sql: `ALTER TABLE role ADD COLUMN api_add_account_count INTEGER;` }
+	]);
+
+	await addMissingColumns(c, 'user', [
+		{ name: 'create_ip', sql: `ALTER TABLE user ADD COLUMN create_ip TEXT;` },
+		{ name: 'active_ip', sql: `ALTER TABLE user ADD COLUMN active_ip TEXT;` },
+		{ name: 'os', sql: `ALTER TABLE user ADD COLUMN os TEXT;` },
+		{ name: 'browser', sql: `ALTER TABLE user ADD COLUMN browser TEXT;` },
+		{ name: 'device', sql: `ALTER TABLE user ADD COLUMN device TEXT;` },
+		{ name: 'sort', sql: `ALTER TABLE user ADD COLUMN sort INTEGER NOT NULL DEFAULT 0;` },
+		{ name: 'send_count', sql: `ALTER TABLE user ADD COLUMN send_count INTEGER NOT NULL DEFAULT 0;` },
+		{ name: 'reg_key_id', sql: `ALTER TABLE user ADD COLUMN reg_key_id INTEGER NOT NULL DEFAULT 0;` },
+		{ name: 'api_token', sql: `ALTER TABLE user ADD COLUMN api_token TEXT;` },
+		{ name: 'api_add_count', sql: `ALTER TABLE user ADD COLUMN api_add_count INTEGER NOT NULL DEFAULT 0;` },
+		{ name: 'api_add_reset_time', sql: `ALTER TABLE user ADD COLUMN api_add_reset_time TEXT;` }
+	]);
+	await addMissingColumns(c, 'attachments', [
+		{ name: 'status', sql: `ALTER TABLE attachments ADD COLUMN status INTEGER NOT NULL DEFAULT 0;` },
+		{ name: 'type', sql: `ALTER TABLE attachments ADD COLUMN type INTEGER NOT NULL DEFAULT 0;` }
+	]);
+	await addMissingColumns(c, 'account', [
+		{ name: 'name', sql: `ALTER TABLE account ADD COLUMN name TEXT NOT NULL DEFAULT '';`, afterAddSql: `UPDATE account SET name = substr(email, 1, instr(email, '@') - 1) WHERE name = '';` },
+		{ name: 'all_receive', sql: `ALTER TABLE account ADD COLUMN all_receive INTEGER NOT NULL DEFAULT 0;` },
+		{ name: 'sort', sql: `ALTER TABLE account ADD COLUMN sort INTEGER NOT NULL DEFAULT 0;` }
+	]);
+	await addMissingColumns(c, 'oauth', [
+		{ name: 'platform', sql: `ALTER TABLE oauth ADD COLUMN platform TEXT NOT NULL DEFAULT 'linuxdo';` }
+	]);
+
 	await addMissingColumns(c, 'email', [
 		{ name: 'type', sql: `ALTER TABLE email ADD COLUMN type INTEGER NOT NULL DEFAULT 0;` },
 		{ name: 'status', sql: `ALTER TABLE email ADD COLUMN status INTEGER NOT NULL DEFAULT 0;` },
@@ -17,14 +52,15 @@ export async function ensureCurrentSchema(c) {
 		{
 			name: 'to_email',
 			sql: `ALTER TABLE email ADD COLUMN to_email TEXT NOT NULL DEFAULT '';`,
-			afterAddSql: `UPDATE email SET to_email = json_extract(recipient, '$[0].address') WHERE to_email = '';`
+			afterAddSql: `UPDATE email SET to_email = COALESCE(json_extract(recipient, '$[0].address'), '') WHERE to_email = '' AND json_valid(recipient);`
 		},
 		{
 			name: 'to_name',
 			sql: `ALTER TABLE email ADD COLUMN to_name TEXT NOT NULL DEFAULT '';`,
-			afterAddSql: `UPDATE email SET to_name = json_extract(recipient, '$[0].name') WHERE to_name = '';`
+			afterAddSql: `UPDATE email SET to_name = COALESCE(json_extract(recipient, '$[0].name'), '') WHERE to_name = '' AND json_valid(recipient);`
 		},
 		{ name: 'code', sql: `ALTER TABLE email ADD COLUMN code TEXT NOT NULL DEFAULT '';` },
+		{ name: 'sender_email', sql: `ALTER TABLE email ADD COLUMN sender_email TEXT NOT NULL DEFAULT '';` },
 		{ name: 'smtp2go_email_id', sql: `ALTER TABLE email ADD COLUMN smtp2go_email_id TEXT;` },
 		{
 			name: 'unread',
@@ -32,6 +68,10 @@ export async function ensureCurrentSchema(c) {
 			afterAddSql: `UPDATE email SET unread = 1;`
 		}
 	]);
+	const legacyRecipient = await c.env.db.prepare(`SELECT name FROM pragma_table_info('email') WHERE name = 'receive_email'`).first();
+	if (legacyRecipient) {
+		await c.env.db.prepare(`UPDATE email SET recipient = json_array(json_object('address', receive_email, 'name', '')), to_email = receive_email WHERE receive_email IS NOT NULL AND receive_email <> '' AND (recipient IS NULL OR recipient = '[]')`).run();
+	}
 
 	await addMissingColumns(c, 'setting', [
 		{ name: 'reg_verify_count', sql: `ALTER TABLE setting ADD COLUMN reg_verify_count INTEGER NOT NULL DEFAULT 1;` },
@@ -78,7 +118,25 @@ export async function ensureCurrentSchema(c) {
 		{ name: 'black_content', sql: `ALTER TABLE setting ADD COLUMN black_content TEXT NOT NULL DEFAULT '';` },
 		{ name: 'black_from', sql: `ALTER TABLE setting ADD COLUMN black_from TEXT NOT NULL DEFAULT '';` },
 		{ name: 'ai_code', sql: `ALTER TABLE setting ADD COLUMN ai_code INTEGER NOT NULL DEFAULT 1;` },
-		{ name: 'ai_code_filter', sql: `ALTER TABLE setting ADD COLUMN ai_code_filter TEXT NOT NULL DEFAULT '';` }
+		{ name: 'ai_code_filter', sql: `ALTER TABLE setting ADD COLUMN ai_code_filter TEXT NOT NULL DEFAULT '';` },
+		{ name: 'sync_delete', sql: `ALTER TABLE setting ADD COLUMN sync_delete INTEGER NOT NULL DEFAULT 0;` }
+		,{ name: 'login_verify', sql: `ALTER TABLE setting ADD COLUMN login_verify INTEGER NOT NULL DEFAULT 1;` }
+		,{ name: 'login_verify_count', sql: `ALTER TABLE setting ADD COLUMN login_verify_count INTEGER NOT NULL DEFAULT 1;` }
+		,{ name: 'linuxdo_client_id', sql: `ALTER TABLE setting ADD COLUMN linuxdo_client_id TEXT NOT NULL DEFAULT '';` }
+		,{ name: 'linuxdo_client_secret', sql: `ALTER TABLE setting ADD COLUMN linuxdo_client_secret TEXT NOT NULL DEFAULT '';` }
+		,{ name: 'linuxdo_switch', sql: `ALTER TABLE setting ADD COLUMN linuxdo_switch INTEGER NOT NULL DEFAULT 1;` }
+		,{ name: 'github_client_id', sql: `ALTER TABLE setting ADD COLUMN github_client_id TEXT NOT NULL DEFAULT '';` }
+		,{ name: 'github_client_secret', sql: `ALTER TABLE setting ADD COLUMN github_client_secret TEXT NOT NULL DEFAULT '';` }
+		,{ name: 'github_switch', sql: `ALTER TABLE setting ADD COLUMN github_switch INTEGER NOT NULL DEFAULT 1;` }
+		,{ name: 'google_client_id', sql: `ALTER TABLE setting ADD COLUMN google_client_id TEXT NOT NULL DEFAULT '';` }
+		,{ name: 'google_client_secret', sql: `ALTER TABLE setting ADD COLUMN google_client_secret TEXT NOT NULL DEFAULT '';` }
+		,{ name: 'google_switch', sql: `ALTER TABLE setting ADD COLUMN google_switch INTEGER NOT NULL DEFAULT 1;` }
+		,{ name: 'auto_clean_days', sql: `ALTER TABLE setting ADD COLUMN auto_clean_days INTEGER NOT NULL DEFAULT 0;` }
+		,{ name: 'auto_clean_exclude', sql: `ALTER TABLE setting ADD COLUMN auto_clean_exclude TEXT NOT NULL DEFAULT '';` }
+		,{ name: 'webhook_url', sql: `ALTER TABLE setting ADD COLUMN webhook_url TEXT NOT NULL DEFAULT '';` }
+		,{ name: 'webhook_status', sql: `ALTER TABLE setting ADD COLUMN webhook_status INTEGER NOT NULL DEFAULT 1;` }
+		,{ name: 'webhook_retry', sql: `ALTER TABLE setting ADD COLUMN webhook_retry INTEGER NOT NULL DEFAULT 0;` }
+		,{ name: 'webhook_secret', sql: `ALTER TABLE setting ADD COLUMN webhook_secret TEXT NOT NULL DEFAULT '';` }
 	]);
 }
 

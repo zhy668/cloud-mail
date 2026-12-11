@@ -8,32 +8,44 @@ enabled = true
 
 [[d1_databases]]
 binding = "db"
-database_name = "email" # 数据库的名称
-database_id = "${D1_DATABASE_ID}" # 使用占位符引用环境变量
+database_name = "email"
+database_id = "${D1_DATABASE_ID}"
 
 [[kv_namespaces]]
 binding = "kv"
-id = "${KV_NAMESPACE_ID}" # 使用占位符引用环境变量
+id = "${KV_NAMESPACE_ID}"
 
 [[r2_buckets]]
 binding = "r2"
 bucket_name = "email"
 
+[[send_email]]
+name = "forward"		# Forward in-app mail to other verified addresses; not limited to one address
+
+[ai]
+binding = "ai"
+
 [assets]
-binding = "assets"		#静态资源绑定名默认不可修改
-directory = "./dist"	#前端vue项目打包的静态资源存放位置,默认dist
+binding = "assets"
+directory = "./dist"
 not_found_handling = "single-page-application"
-run_worker_first = true
+# Only these paths invoke the Worker; /assets/ and other frontend files are served directly
+run_worker_first = [ "/api/*", "/inbound", "/inbound/*", "/oss/*", "/static/*", "/attachments/*", "/proxy", "/realtime" ]
 
 [triggers]
-crons = ["0 16 * * *"]	#定时任务每天晚上12点执行
+crons = ["0 * * * *"]	# Hourly cron; resetDaySendCount only runs at UTC 0
+
+[[durable_objects.bindings]]
+name = "ws"
+class_name = "MailHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MailHub"]
 
 
-#[vars]
-#orm_log = false
-#domain = []				#邮件域名可可配置多个 示例: ["example1.com","example2.com"]
-#admin = ""				#管理员的邮箱	示例: admin@example.com
-#jwt_secret = ""			#jwt令牌的密钥,随便填一串字符串
+# Environment variables and secrets are retained from the existing Worker.
+# The deployment workflow injects configured GitHub secrets separately.
 
 [build]
 command = "pnpm --prefix ../mail-vue install --frozen-lockfile && pnpm --prefix ../mail-vue run build"

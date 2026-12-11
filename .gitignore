@@ -25,9 +25,10 @@ mail-vue/node_modules
 mail-vue/dist
 .wrangler
 .venv
-
-# 本地开发文件，不同步到GitHub
+git-tools.js
 .cunzhi-memory/
 SYNC_SUMMARY.md
 cloud-mail/
 .bce-tool/
+.dev.vars*
+.env.local

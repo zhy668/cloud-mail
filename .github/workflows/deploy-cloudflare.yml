@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       run_init:
-        description: "部署后运行数据库初始化/迁移。生产环境请先备份 D1。"
+        description: "部署后检查自动数据库升级。新版首次 API 请求会自动迁移，部署前必须备份 D1。"
         required: true
         default: "false"
         type: choice
@@ -45,12 +45,12 @@ jobs:
       - name: 📦 Setup pnpm
         uses: pnpm/action-setup@v4.1.0
         with:
-          version: 9.15.9
+          version: 11.5.2
 
       - name: 📦 Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "pnpm"
           cache-dependency-path: "./mail-worker/pnpm-lock.yaml"
 
@@ -116,24 +116,24 @@ jobs:
             exit 1
           fi
           
-          echo "⏳ Waiting 15 秒之前 before checking initialization status..."
+          echo "Waiting for deployment before checking automatic initialization..."
           sleep 15
           
-          HTTP_CODE=$(curl -s -w "%{http_code}" -o response.txt "$INIT_URL")
-          RESPONSE_BODY=$(cat response.txt)
+          CHECK_URL=$(node -e 'console.log(new URL("/api/setting/websiteConfig", process.env.INIT_URL).href)')
+          HTTP_CODE=$(curl --fail-with-body -sS -w "%{http_code}" -o response.txt "$CHECK_URL")
           
           echo "🔎 Checking response... (Status: $HTTP_CODE)"
 
-          if [ "$HTTP_CODE" = "200" ] && [ "$RESPONSE_BODY" = "初始化成功" ]; then
-            echo "🎉✅ Fresh initialization successful!"
+          if [ "$HTTP_CODE" = "200" ] && node -e 'const fs = require("node:fs"); if (JSON.parse(fs.readFileSync("response.txt", "utf8")).code !== 200) process.exit(1)'; then
+            echo "Automatic database initialization check succeeded."
           else
-            echo "❌ Database initialization failed with HTTP status: $HTTP_CODE. Response: $RESPONSE_BODY"
+            echo "Database initialization check failed with HTTP status: $HTTP_CODE."
             exit 1
           fi
 
       - name: 🗄️ Skip Database Initialization
         if: ${{ steps.deploy.outputs.deployment_skipped == 'false' && (github.event_name != 'workflow_dispatch' || inputs.run_init != 'true') }}
-        run: echo "✅ Deployment completed without running database initialization. Run workflow manually with run_init=true after backing up D1 if schema migration is needed."
+        run: echo "Deployment completed. Upstream automatically upgrades the database on the first API request; a pre-deployment D1 backup is required even when run_init=false."
 
       - name: 📣 Notify Final Status
         if: always()

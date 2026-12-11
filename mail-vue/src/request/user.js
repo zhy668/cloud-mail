@@ -18,19 +18,8 @@ export function userSetType(params) {
 }
 
 
-export function userDelete(userId) {
-    return http.delete('/user/admin/delete', {params:{userId}})
-}
-
-export function userAdd(form) {
-    return http.post('/user/add', form)
-}
-
-export function userBatchDelete(userIds, emails) {
-    const data = {};
-    if (userIds) data.userIds = userIds;
-    if (emails) data.emails = emails;
-    return http.delete('/user/admin/batchDelete', {data})
+export function userDelete(userIds) {
+    return http.delete('/user/admin/batchDelete', {data:{userIds}})
 }
 
 export function userAdminAccountAdd(form) {
@@ -41,6 +30,9 @@ export function userAdminAccountDelete(params) {
     return http.delete('/user/admin/account/delete', {params})
 }
 
+export function userAdd(form) {
+    return http.post('/user/add', form)
+}
 
 export function userRestSendCount(userId) {
     return http.put('/user/resetSendCount', {userId})
@@ -48,4 +40,8 @@ export function userRestSendCount(userId) {
 
 export function userRestore(userId,type) {
     return http.put('/user/restore', {userId,type})
+}
+
+export function userAllAccount(userId, num, size) {
+    return http.get('/user/allAccount', {params:{userId,num,size}})
 }

@@ -4,7 +4,7 @@ import userService from './user-service';
 import roleService from './role-service';
 import adminUtils from '../utils/admin-utils';
 import cryptoUtils from '../utils/crypto-utils';
-import { isDel } from '../const/entity-const';
+import { isDel, userConst } from '../const/entity-const';
 import { v4 as uuidv4 } from 'uuid';
 import orm from '../entity/orm';
 import user from '../entity/user';
@@ -31,6 +31,7 @@ const apiTokenService = {
 		if (!userRow || userRow.isDel === isDel.DELETE) {
 			throw new BizError(t('notExistUser'));
 		}
+		if (userRow.status === userConst.status.BAN) throw new BizError(t('isBanUser'), 403);
 
 		if (!await cryptoUtils.verifyPassword(password, userRow.salt, userRow.password)) {
 			throw new BizError(t('IncorrectPwd'));
@@ -59,6 +60,7 @@ const apiTokenService = {
 			.where(eq(user.userId, userRow.userId))
 			.run();
 
+		if (userRow.apiToken) await c.env.kv.delete(KvConst.USER_API_TOKEN + userRow.apiToken);
 		// 同时保存到KV，用于快速验证
 		await c.env.kv.put(KvConst.USER_API_TOKEN + apiToken, JSON.stringify({
 			userId: userRow.userId,
@@ -89,7 +91,7 @@ const apiTokenService = {
 			if (kvData) {
 				// 验证用户是否仍然存在且未被删除
 				const userRow = await userService.selectById(c, kvData.userId);
-				if (userRow) {
+				if (userRow && userRow.status !== userConst.status.BAN && userRow.apiToken === token) {
 					// 检查用户角色的API权限
 					const roleRow = await roleService.selectById(c, userRow.type);
 
@@ -113,7 +115,7 @@ const apiTokenService = {
 				.where(eq(user.apiToken, token))
 				.get();
 
-			if (!userRow || userRow.isDel === isDel.DELETE || !userRow.apiToken) {
+			if (!userRow || userRow.isDel === isDel.DELETE || userRow.status === userConst.status.BAN || !userRow.apiToken) {
 				return null;
 			}
 

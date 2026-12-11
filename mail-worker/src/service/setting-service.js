@@ -1,16 +1,16 @@
 import KvConst from '../const/kv-const';
 import setting from '../entity/setting';
 import orm from '../entity/orm';
-import { verifyRecordType } from '../const/entity-const';
+import {settingConst, verifyRecordType} from '../const/entity-const';
 import fileUtils from '../utils/file-utils';
 import r2Service from './r2-service';
-import emailService from './email-service';
-import accountService from './account-service';
-import userService from './user-service';
 import constant from '../const/constant';
 import BizError from '../error/biz-error';
-import { t } from '../i18n/i18n'
+import {t} from '../i18n/i18n'
 import verifyRecordService from './verify-record-service';
+import userContext from '../security/user-context';
+import domainUtils from '../utils/domain-uitls';
+import { dbInit } from '../init/init';
 
 const settingService = {
 
@@ -18,18 +18,31 @@ const settingService = {
 		const settingRow = await orm(c).select().from(setting).get();
 		settingRow.resendTokens = JSON.parse(settingRow.resendTokens);
 		settingRow.smtp2goTokens = JSON.parse(settingRow.smtp2goTokens || '{}');
-		c.set('setting', settingRow);
+		settingRow.r2Domain = '';
+		settingRow.version = constant.SETTING_VERSION;
 		await c.env.kv.put(KvConst.SETTING, JSON.stringify(settingRow));
+		return this.load(c, settingRow);
 	},
 
 	async query(c) {
 
-		if (c.get?.('setting')) {
-			return c.get('setting')
+		const current = c.get?.('setting');
+		if (current?.version === constant.SETTING_VERSION) {
+			return current;
 		}
 
 		const setting = await c.env.kv.get(KvConst.SETTING, { type: 'json' });
 
+		if (setting?.version !== constant.SETTING_VERSION) {
+			await dbInit.init(c);
+			return this.refresh(c);
+		}
+
+		return this.load(c, setting);
+	},
+
+	load(c, setting) {
+		setting.smtp2goTokens ||= {};
 		let domainList = c.env.domain;
 
 		if (typeof domainList === 'string') {
@@ -45,46 +58,54 @@ const settingService = {
 		}
 
 		domainList = domainList.map(item => '@' + item);
-setting.domainList = domainList;
-if (typeof setting.emailPrefixFilter === 'string') {
-setting.emailPrefixFilter = setting.emailPrefixFilter.split(',').filter(Boolean);
-} else if (!setting.emailPrefixFilter) {
-setting.emailPrefixFilter = [];
-}
+		setting.domainList = domainList;
+
+		let projectLink = c.env.project_link;
+		if (typeof projectLink === 'string' && projectLink === 'false') {
+			projectLink = false
+		} else if (projectLink === false) {
+			projectLink = false
+		} else {
+			projectLink = true
+		}
+
+		setting.projectLink = projectLink;
+		setting.loginVerify ??= settingConst.loginVerify.CLOSE;
+		setting.loginVerifyCount ??= 1;
+
+		setting.emailPrefixFilter = setting.emailPrefixFilter.split(",").filter(Boolean);
+		setting.autoRefresh = Number(setting.autoRefresh) === 1 ? 1 : 2; // 1 关闭，2 开启
+
 		c.set?.('setting', setting);
 		return setting;
 	},
 
-	async get(c, showSiteKey = false) {
+	async get(c) {
 
-		const [settingRow, recordList] = await Promise.all([
+		const [storedSetting, recordList] = await Promise.all([
 			await this.query(c),
 			verifyRecordService.selectListByIP(c)
 		]);
+		const settingRow = { ...storedSetting, resendTokens: { ...storedSetting.resendTokens }, smtp2goTokens: { ...storedSetting.smtp2goTokens } };
 
-
-		if (!showSiteKey) {
-			settingRow.siteKey = settingRow.siteKey ? `${settingRow.siteKey.slice(0, 12)}******` : null;
-		}
-
-		settingRow.secretKey = settingRow.secretKey ? `${settingRow.secretKey.slice(0, 12)}******` : null;
+		settingRow.secretKey = settingRow.secretKey ? `${settingRow.secretKey.slice(0, 6)}******` : null;
 
 		Object.keys(settingRow.resendTokens).forEach(key => {
 			settingRow.resendTokens[key] = `${settingRow.resendTokens[key].slice(0, 12)}******`;
 		});
-
 		Object.keys(settingRow.smtp2goTokens).forEach(key => {
 			settingRow.smtp2goTokens[key] = `${settingRow.smtp2goTokens[key].slice(0, 12)}******`;
 		});
 
 		settingRow.s3AccessKey = settingRow.s3AccessKey ? `${settingRow.s3AccessKey.slice(0, 12)}******` : null;
 		settingRow.s3SecretKey = settingRow.s3SecretKey ? `${settingRow.s3SecretKey.slice(0, 12)}******` : null;
+		settingRow.tgBotToken = settingRow.tgBotToken ? `${settingRow.tgBotToken.slice(0, 20)}******` : null;
 		settingRow.hasR2 = !!c.env.r2
 		settingRow.hasCfEmail = !!c.env.email
-		settingRow.hasAi = !!c.env.ai
 
 		let regVerifyOpen = false
 		let addVerifyOpen = false
+		let loginVerifyOpen = false
 
 		recordList.forEach(row => {
 			if (row.type === verifyRecordType.REG) {
@@ -93,60 +114,85 @@ setting.emailPrefixFilter = [];
 			if (row.type === verifyRecordType.ADD) {
 				addVerifyOpen = row.count >= settingRow.addVerifyCount
 			}
+			if (row.type === verifyRecordType.LOGIN) {
+				loginVerifyOpen = row.count >= settingRow.loginVerifyCount
+			}
 		})
 
 		settingRow.regVerifyOpen = regVerifyOpen
 		settingRow.addVerifyOpen = addVerifyOpen
+		settingRow.loginVerifyOpen = loginVerifyOpen
+
+		settingRow.storageType = await r2Service.storageType(c);
 
 		return settingRow;
 	},
 
 	async set(c, params) {
-const settingData = await this.query(c);
-if (Array.isArray(params.emailPrefixFilter)) {
-params.emailPrefixFilter = params.emailPrefixFilter + '';
-}
-if (Array.isArray(params.aiCodeFilter)) {
-params.aiCodeFilter = params.aiCodeFilter + '';
-}
+		const settingData = await this.query(c);
+		let resendTokens = { ...settingData.resendTokens, ...params.resendTokens };
+		Object.keys(resendTokens).forEach(domain => {
+			if (!resendTokens[domain]) delete resendTokens[domain];
+		});
 
-		// Handle resendTokens
-		if (params.resendTokens) {
-			let resendTokens = { ...settingData.resendTokens, ...params.resendTokens };
-			Object.keys(resendTokens).forEach(domain => {
-				if (!resendTokens[domain]) delete resendTokens[domain];
-			});
-			params.resendTokens = JSON.stringify(resendTokens);
+		if (Array.isArray(params.emailPrefixFilter)) {
+			params.emailPrefixFilter = params.emailPrefixFilter + '';
 		}
 
-		// Handle smtp2goTokens
+		if (Array.isArray(params.aiCodeFilter)) {
+			params.aiCodeFilter = params.aiCodeFilter + '';
+		}
+
+		if (params.webhookUrl !== undefined) {
+			params.webhookUrl = domainUtils.toOssDomain(params.webhookUrl) || '';
+		}
+
+		params.resendTokens = JSON.stringify(resendTokens);
 		if (params.smtp2goTokens) {
-			let smtp2goTokens = { ...settingData.smtp2goTokens, ...params.smtp2goTokens };
+			const smtp2goTokens = { ...settingData.smtp2goTokens, ...params.smtp2goTokens };
 			Object.keys(smtp2goTokens).forEach(domain => {
 				if (!smtp2goTokens[domain]) delete smtp2goTokens[domain];
 			});
 			params.smtp2goTokens = JSON.stringify(smtp2goTokens);
 		}
 
+		if (params.autoRefresh !== undefined) {
+			params.autoRefresh = Number(params.autoRefresh) === 1 ? 1 : 2;
+		}
+
+		if (params.loginVerifyCount !== undefined && (!Number.isSafeInteger(params.loginVerifyCount) || params.loginVerifyCount < 1)) {
+			params.loginVerifyCount = 1;
+		}
+
 		await orm(c).update(setting).set({ ...params }).returning().get();
 		await this.refresh(c);
 	},
 
-	async setBackground(c, params) {
+	async deleteBackground(c) {
 
-		const settingRow = await this.query(c);
+		const { background } = await this.query(c);
+		if (!background) return
+
+		if (background.startsWith('http')) {
+			await orm(c).update(setting).set({ background: '' }).run();
+			await this.refresh(c)
+			return;
+		}
+
+		if (background) {
+			await r2Service.delete(c,background)
+			await orm(c).update(setting).set({ background: '' }).run();
+			await this.refresh(c)
+		}
+	},
+
+	async setBackground(c, params) {
 
 		let { background } = params
 
+		await this.deleteBackground(c);
+
 		if (background && !background.startsWith('http')) {
-
-			if (!await r2Service.hasOSS(c)) {
-				throw new BizError(t('noOsUpBack'));
-			}
-
-			if (!settingRow.r2Domain) {
-				throw new BizError(t('noOsDomainUpBack'));
-			}
 
 			const file = fileUtils.base64ToFile(background)
 
@@ -162,40 +208,43 @@ params.aiCodeFilter = params.aiCodeFilter + '';
 
 		}
 
-		if (settingRow.background) {
-			try {
-				await r2Service.delete(c, settingRow.background);
-			} catch (e) {
-				console.error(e)
-			}
-		}
-
 		await orm(c).update(setting).set({ background }).run();
 		await this.refresh(c);
 		return background;
 	},
 
+
+	async setBlacklist(c, params) {
+		const { blackSubject, blackContent, blackFrom  } = params
+		await orm(c).update(setting).set({ blackSubject, blackContent, blackFrom }).run();
+		await this.refresh(c);
+		return this.get(c);
+	},
+
 	async websiteConfig(c) {
 
-		const settingRow = await this.get(c, true)
+		const settingRow = await this.get(c);
+		const token = await userContext.getToken(c);
 
 		return {
 			register: settingRow.register,
 			title: settingRow.title,
 			manyEmail: settingRow.manyEmail,
 			addEmail: settingRow.addEmail,
-			autoRefreshTime: settingRow.autoRefreshTime,
+			autoRefresh: settingRow.autoRefresh,
 			addEmailVerify: settingRow.addEmailVerify,
 			registerVerify: settingRow.registerVerify,
+			loginVerify: settingRow.loginVerify,
 			send: settingRow.send,
 			r2Domain: settingRow.r2Domain,
 			siteKey: settingRow.siteKey,
 			background: settingRow.background,
 			loginOpacity: settingRow.loginOpacity,
-			domainList: settingRow.domainList,
+			domainList: settingRow.loginDomain === 1 && !token ? [] : settingRow.domainList,
 			regKey: settingRow.regKey,
 			regVerifyOpen: settingRow.regVerifyOpen,
 			addVerifyOpen: settingRow.addVerifyOpen,
+			loginVerifyOpen: settingRow.loginVerifyOpen,
 			noticeTitle: settingRow.noticeTitle,
 			noticeContent: settingRow.noticeContent,
 			noticeType: settingRow.noticeType,
@@ -205,11 +254,17 @@ params.aiCodeFilter = params.aiCodeFilter + '';
 			noticeOffset: settingRow.noticeOffset,
 			notice: settingRow.notice,
 			loginDomain: settingRow.loginDomain,
-linuxdoSwitch: !!(c.env.linuxdo_client_id && c.env.linuxdo_client_secret && c.env.linuxdo_callback_url),
-linuxdoClientId: c.env.linuxdo_client_id || '',
-linuxdoCallbackUrl: c.env.linuxdo_callback_url || ''
+			linuxdoClientId: settingRow.linuxdoClientId,
+			linuxdoSwitch: settingRow.linuxdoSwitch,
+			githubClientId: settingRow.githubClientId,
+			githubSwitch: settingRow.githubSwitch,
+			googleClientId: settingRow.googleClientId,
+			googleSwitch: settingRow.googleSwitch,
+			minEmailPrefix: settingRow.minEmailPrefix,
+			projectLink: settingRow.projectLink
 		};
-	}
+	},
+
 };
 
 export default settingService;

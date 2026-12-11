@@ -22,10 +22,13 @@ const smtp2goService = {
 			apiKey,
 			sender,
 			to,
+			cc,
+			bcc,
 			subject,
 			textBody,
 			htmlBody,
 			attachments,
+			inlines,
 			headers
 		} = params;
 
@@ -60,6 +63,8 @@ const smtp2goService = {
 			to: Array.isArray(to) ? to : [to],
 			subject: validatedSubject
 		};
+		if (cc?.length) payload.cc = cc;
+		if (bcc?.length) payload.bcc = bcc;
 
 		// Simplified logging with Beijing timezone
 		const now = new Date();
@@ -101,6 +106,9 @@ const smtp2goService = {
 
 		if (attachments && attachments.length > 0) {
 			payload.attachments = attachments;
+		}
+		if (inlines && inlines.length > 0) {
+			payload.inlines = inlines;
 		}
 
 		// Add custom headers for better deliverability
@@ -170,7 +178,7 @@ const smtp2goService = {
 			if (error instanceof BizError) {
 				throw error;
 			}
-			
+
 			// Handle network or other errors
 			console.error('SMTP2GO Service Error:', error);
 			throw new BizError(`SMTP2GO Service Error: ${error.message}`);

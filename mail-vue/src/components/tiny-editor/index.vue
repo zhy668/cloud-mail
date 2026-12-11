@@ -8,7 +8,6 @@
 <script setup>
 import {ref, onMounted, onBeforeUnmount, watch, nextTick, shallowRef, defineEmits, computed} from 'vue';
 import loading from "@/components/loading/index.vue";
-import {compressImage} from "@/utils/file-utils.js";
 import {useI18n} from 'vue-i18n'
 import {useUiStore} from '@/store/ui.js'
 import {useSettingStore} from '@/store/setting.js'
@@ -32,7 +31,7 @@ const props = defineProps({
 
 
 const {locale} = useI18n()
-const emit = defineEmits(['change']);
+const emit = defineEmits(['change','focus']);
 const editor = shallowRef(null);
 const isInitialized = ref(false);
 const editorRef = ref(null);
@@ -64,10 +63,6 @@ const language = computed(() => {
     return 'zh_CN'
   }
 
-  if (locale.value === 'zhTW') {
-    return 'zh_TW'
-  }
-
   return 'en'
 })
 
@@ -96,6 +91,8 @@ function initEditor() {
     statusbar: false,
     height: "100%",
     auto_focus: true,
+    //relative_urls: false,  //阻止 img标签域名和网站域名相同 自动把链接转换相对路径
+    //remove_script_host: false, // 阻止删除 URL 中的域名
     forced_root_block: 'div',
     skin: `${uiStore.dark ? 'oxide-dark' : 'oxide'}`,
     content_css: `/tinymce/css/index.css,${uiStore.dark ? 'dark' : 'default'}`,
@@ -106,9 +103,6 @@ function initEditor() {
     plugins: 'link image advlist lists  emoticons fullscreen  table preview code',
     toolbar: 'bold emoticons forecolor backcolor italic fontsize | alignleft aligncenter alignright alignjustify | outdent indent |  bullist numlist | link image  | table code preview fullscreen',
     toolbar_mode: 'scrolling',
-    mobile: {
-      toolbar: 'fullscreen bold emoticons forecolor backcolor italic fontsize | alignleft aligncenter alignright alignjustify | outdent indent |  bullist numlist | link image  | table code preview ',
-    },
     font_size_formats: '8px 10px 12px 14px 16px 18px 24px 36px',
     emoticons_search: false,
     language: language.value,
@@ -127,6 +121,9 @@ function initEditor() {
         const text = ed.getContent({format: 'text'});
         emit('change', content, text);
       });
+      ed.on('focus', () => {
+        emit('focus', focus);
+      })
     },
     autofocus: true,
     branding: false,
@@ -142,7 +139,6 @@ function initEditor() {
 
       input.addEventListener('change', async (e) => {
         let file = e.target.files[0];
-        file = await compressImage(file);
         const reader = new FileReader();
         reader.onload = () => {
           const id = 'blobid' + (new Date()).getTime();

@@ -4,6 +4,7 @@ import zh from './zh.js'
 import zhTW from './zh-tw.js'
 const i18n = createI18n({
     legacy: false,
+    fallbackLocale: 'en',
     messages: {
         zh,
         en,

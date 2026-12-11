@@ -13,6 +13,9 @@ import adminUtils from '../utils/admin-utils';
 import { emailConst, isDel, roleConst, settingConst } from '../const/entity-const';
 import BizError from '../error/biz-error';
 import { t } from '../i18n/i18n';
+import { notifyMailWsFromContext } from '../websocket/notify';
+import webhookService from './webhook-service';
+import telegramService from './telegram-service';
 
 const inboundService = {
 
@@ -52,7 +55,10 @@ const inboundService = {
             console.log(`Inbound email domain validation passed for: ${recipientDomain}`);
 
             // Find recipient account
-            const account = await accountService.selectByEmailIncludeDel({ env: c.env }, recipientEmail);
+			let account = await accountService.selectByEmailIncludeDel({ env: c.env }, recipientEmail);
+			if (!account && recipientEmail.includes('+')) {
+				account = await accountService.selectByEmailIncludeDel({ env: c.env }, emailUtils.getBaseEmail(recipientEmail));
+			}
 
             // Check if recipient exists (if required)
             if (!account && noRecipient === settingConst.noRecipient.CLOSE) {
@@ -62,7 +68,8 @@ const inboundService = {
             // Apply role-based restrictions if account exists
             if (account) {
                 const userRow = await userService.selectById({ env: c.env }, account.userId);
-                if (!adminUtils.isAdmin({ env: c.env }, userRow.email)) {
+				if (!userRow) throw new BizError('Recipient not found', 404);
+				if (!adminUtils.isAdmin({ env: c.env }, userRow.email)) {
                     await this.applyRoleRestrictions(c, account, convertedData);
                 }
             }
@@ -120,6 +127,13 @@ const inboundService = {
                 account ? emailConst.status.RECEIVE : emailConst.status.NOONE, 
                 emailRow.emailId
             );
+			notifyMailWsFromContext(c, emailRow);
+			if (settings.tgBotStatus === settingConst.tgBotStatus.OPEN && settings.tgChatId) {
+				await telegramService.sendEmailToBot(c, emailRow);
+			}
+			if (settings.webhookStatus === settingConst.webhookStatus.OPEN && settings.webhookUrl) {
+				await webhookService.sendEmail(c, emailRow, settings.webhookUrl, settings.webhookRetry, settings.webhookSecret);
+			}
 
             console.log(`Inbound email processed successfully: ${emailRow.emailId}`);
             return emailRow;

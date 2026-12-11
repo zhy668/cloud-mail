@@ -85,6 +85,7 @@ app.post('/user/account/add', async (c) => {
 	if (existingAccount) {
 		throw new BizError(t('isRegAccount'));
 	}
+	await accountService.assertAliasOwner(c, email, userId);
 
 	// 获取用户信息和角色
 	const userRow = await userService.selectById(c, userId);
